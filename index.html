@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>南海/吕宋海峡 温盐流 数字孪生 — 效果参考</title>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160/build/three.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-family: var(--font-sans);
+  }
+  #app { padding: 16px; max-width: 1180px; margin: 0 auto; }
+  #topbar { margin-bottom: 10px; }
+  #topbar h2 { margin: 0 0 4px 0; font-size: 18px; font-weight: 600; color: var(--color-text); }
+  #topbar p { margin: 0; font-size: 12.5px; color: var(--color-text-secondary); line-height: 1.5; }
+  #tag {
+    display: inline-block; font-size: 11px; font-weight: 600; letter-spacing: .02em;
+    color: var(--color-primary); background: var(--color-primary-bg);
+    border-radius: var(--radius-pill); padding: 2px 10px; margin-bottom: 6px;
+  }
+  #stage {
+    position: relative; width: 100%; height: 560px;
+    background: #021220; border-radius: var(--radius-md); overflow: hidden;
+    border: 1px solid var(--color-border-light);
+  }
+  #scene-container { position: absolute; inset: 0; cursor: grab; }
+  #scene-container.dragging { cursor: grabbing; }
+  #vignette { position: absolute; inset: 0; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 42%, rgba(0,0,0,0) 48%, rgba(0,4,10,0.62) 100%); }
+  #loading-overlay {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font-size: 13px; color: #cfe4ee; background: rgba(2, 10, 18, 0.55); z-index: 5;
+  }
+
+  .overlay-card {
+    position: absolute; background: rgba(4, 14, 24, 0.68); backdrop-filter: blur(6px);
+    border: 1px solid rgba(255,255,255,0.09); border-radius: var(--radius-sm);
+    color: #e7eef5; font-size: 12px; padding: 8px 10px; pointer-events: none;
+  }
+  #legend { left: 12px; bottom: 12px; width: 230px; pointer-events: auto; }
+  #legend .row2 { display: flex; gap: 10px; margin-top: 8px; }
+  #legend .col { flex: 1; }
+  #legend .bar { height: 9px; border-radius: 4px; margin: 5px 0 3px 0; }
+  #legend .bar.temp { background: linear-gradient(90deg, #2a63b8, #eef1f3, #c0392b); }
+  #legend .bar.depth { background: linear-gradient(90deg, #d8c79a, #2f8f84, #0a1230); }
+  #legend .ticks { display: flex; justify-content: space-between; font-size: 10px; color: #aebfcc; }
+  #legend .title { font-size: 10.5px; color: #cfdbe4; }
+
+  #camera-buttons { right: 12px; top: 12px; pointer-events: auto; display: flex; gap: 6px; background: none; border: none; padding: 0; }
+  #camera-buttons button {
+    font-size: 11.5px; padding: 5px 10px; border-radius: var(--radius-sm);
+    border: 1px solid rgba(255,255,255,0.18); background: rgba(4,14,24,0.68); color: #e7eef5;
+    cursor: pointer; transition: background .15s ease;
+  }
+  #camera-buttons button:hover { background: rgba(255,255,255,0.16); }
+  #camera-buttons button.active { background: var(--color-primary); border-color: var(--color-primary); }
+
+  #hint { right: 12px; bottom: 12px; width: 200px; text-align: right; pointer-events: none; }
+
+  #info-panel {
+    top: 12px; left: 12px; width: 236px; pointer-events: none; display: none;
+  }
+  #info-panel .row { display: flex; justify-content: space-between; margin-top: 3px; }
+  #info-panel .lbl { color: #9fb2c2; }
+  #info-panel .val { font-family: var(--font-mono); }
+  #info-panel .hl { color: #ffcf6b; }
+
+  #time-controls {
+    display: flex; align-items: center; gap: 10px; margin-top: 10px;
+    background: var(--color-bg-secondary); border: 1px solid var(--color-border-light);
+    border-radius: var(--radius-md); padding: 10px 14px;
+  }
+  #play-btn {
+    width: 30px; height: 30px; border-radius: 50%; border: none; cursor: pointer;
+    background: var(--color-primary); color: var(--color-text-on-primary); font-size: 13px;
+    display: flex; align-items: center; justify-content: center; flex: none;
+  }
+  #time-slider { flex: 1; }
+  #day-label { font-family: var(--font-mono); font-size: 12.5px; color: var(--color-text-secondary); width: 86px; text-align: right; flex: none; }
+
+  #mapping-panel { margin-top: 14px; }
+  #mapping-panel h3 { font-size: 13px; margin: 0 0 8px 0; color: var(--color-text); }
+  table.map-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.map-table th { text-align: left; color: var(--color-text-muted); font-weight: 500; padding: 6px 10px; border-bottom: 1px solid var(--color-border); }
+  table.map-table td { padding: 6px 10px; color: var(--color-text-secondary); border-bottom: 1px solid var(--color-border-light); }
+  table.map-table td.strong { color: var(--color-text); font-weight: 500; }
+
+  #footnote { margin-top: 10px; font-size: 11px; color: var(--color-text-muted); line-height: 1.5; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <span id="tag">效果参考 · 已接入真实 OI 融合计算结果</span>
+    <h2>南海东北部 / 吕宋海峡 — 温盐流 区域数字孪生</h2>
+    <p>温度场与流场数据来自 Python 实际运行的最优插值（OI）融合算法（30 天合成实验，背景场+观测逐日真实计算），不再是手写的解析公式；地形、海浪、焦散光效仍为示意图形。洋流用参考 NASA SVS《Perpetual Ocean》风格的密集丝线状流线表现。</p>
+  </div>
+
+  <div id="stage">
+    <div id="scene-container"></div>
+    <div id="vignette"></div>
+    <div id="loading-overlay">正在加载 OI 融合数据…</div>
+    <div class="overlay-card" id="legend">
+      <div class="row2">
+        <div class="col">
+          <div class="title">海表温度 (°C)</div>
+          <div class="bar temp"></div>
+          <div class="ticks"><span>22</span><span>25.5</span><span>29</span></div>
+        </div>
+        <div class="col">
+          <div class="title">水深 (示意)</div>
+          <div class="bar depth"></div>
+          <div class="ticks"><span>浅</span><span>中</span><span>深</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="overlay-card" id="camera-buttons">
+      <button data-view="free" class="active">自由视角</button>
+      <button data-view="top">俯视</button>
+      <button data-view="side">侧视剖面</button>
+    </div>
+    <div class="overlay-card" id="hint">拖拽旋转 · 滚轮缩放 · 点击查询该点数值</div>
+    <div class="overlay-card" id="info-panel">
+      <div style="color:#fff;font-weight:600;">查询点数据（真实 OI 计算结果）</div>
+      <div class="row"><span class="lbl">位置</span><span class="val" id="info-pos">-</span></div>
+      <div class="row"><span class="lbl">背景场温度</span><span class="val" id="info-bg">-</span></div>
+      <div class="row"><span class="lbl">融合场温度</span><span class="val hl" id="info-fused">-</span></div>
+      <div class="row"><span class="lbl">流速</span><span class="val" id="info-speed">-</span></div>
+      <div class="row"><span class="lbl">流向</span><span class="val" id="info-dir">-</span></div>
+    </div>
+  </div>
+
+  <div id="time-controls">
+    <button id="play-btn">▶</button>
+    <input type="range" id="time-slider" min="0" max="29" step="1" value="10">
+    <div id="day-label">第 11 / 30 天</div>
+  </div>
+
+  <div id="mapping-panel">
+    <h3>本页要素 → 建议的 UE5 实现方式</h3>
+    <table class="map-table">
+      <tr><th>本页展示</th><th>UE5 中建议使用</th></tr>
+      <tr><td class="strong">海底地形着色</td><td>Landscape（GEBCO 高程图导入）+ 深度染色材质</td></tr>
+      <tr><td class="strong">动态海面波浪</td><td>Water 系统 / Niagara Fluids 海面 + 法线贴图波纹</td></tr>
+      <tr><td class="strong">分层温度切片（真实 OI 融合场）</td><td>多层 Volume Material 切片，贴图来自 Python 导出的融合场逐层数据</td></tr>
+      <tr><td class="strong">密集丝线状洋流流线（真实 OI 融合流场，参考 Perpetual Ocean）</td><td>Niagara Ribbon 沿 Flow Map 连续平流 + 大量实例叠加，Flow Map 来自融合后的 U/V 场</td></tr>
+      <tr><td class="strong">时间轴播放</td><td>Sequencer 或自定义 UMG Slider，切换 Flipbook 帧</td></tr>
+      <tr><td class="strong">点选查询面板</td><td>Blueprint 读取 Render Target 像素值 + UMG 信息卡</td></tr>
+    </table>
+  </div>
+
+  <div id="footnote">
+    注：场景地形、波浪与焦散光效仍为合成示意图形；温度场与流场已替换为 <code>ocean_oi_fusion_timeseries.py</code> 对 30 天合成背景场+散点观测实际运行最优插值（OI）后得到的数值网格（背景场 vs 融合场），而非手写公式。<span id="rmse-stat"></span> 真实项目需进一步替换为 CMEMS/GLORYS 或中心再分析产品 + OceanQC 质控后的观测数据。
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------------------------------------------------------------
+  // 1. 地形合成函数 + 色标（地形/海浪仍为示意，温度/流场改用真实数据）
+  // ---------------------------------------------------------------
+  var DOMAIN = 50; // 场景覆盖 [-50,50] x [-50,50]，对应约 5°x5° 区域
+  var DAYS = 30;
+
+  function smoothstep(edge0, edge1, x) {
+    var t = Math.min(1, Math.max(0, (x - edge0) / (edge1 - edge0)));
+    return t * t * (3 - 2 * t);
+  }
+
+  function seafloorHeight(x, z) {
+    var shelf = -3, trench = -24;
+    var t = smoothstep(-25, 25, x);
+    var base = shelf + t * (trench - shelf);
+    base += 1.6 * Math.sin(x * 0.15) * Math.cos(z * 0.12) + 0.9 * Math.sin(x * 0.4 + z * 0.3);
+    base += -4.5 * Math.exp(-((x - 2) * (x - 2)) / 80);
+    return base;
+  }
+
+  // 诊断色标
+  function lerp(a, b, f) { return a + (b - a) * f; }
+  function rampColor(stops, norm) {
+    norm = Math.min(1, Math.max(0, norm));
+    var n = stops.length - 1;
+    var seg = Math.min(n - 1, Math.floor(norm * n));
+    var f = norm * n - seg;
+    var c0 = stops[seg], c1 = stops[seg + 1];
+    return [lerp(c0[0], c1[0], f), lerp(c0[1], c1[1], f), lerp(c0[2], c1[2], f)];
+  }
+  var TEMP_STOPS = [[0.14, 0.32, 0.68], [0.20, 0.58, 0.64], [0.96, 0.90, 0.58], [0.92, 0.52, 0.18], [0.78, 0.12, 0.12]];
+  var DEPTH_STOPS = [[0.55, 0.86, 0.80], [0.10, 0.56, 0.56], [0.05, 0.22, 0.46], [0.02, 0.04, 0.12]];
+  var SPEED_STOPS = [[0.08, 0.26, 0.52], [0.10, 0.58, 0.64], [0.45, 0.88, 0.62], [1.0, 0.96, 0.78]];
+  function tempColor(n) { return rampColor(TEMP_STOPS, n); }
+  function depthColor(n) { return rampColor(DEPTH_STOPS, n); }
+  function speedColor(n) { return rampColor(SPEED_STOPS, n); }
+
+  function softSpriteTexture() {
+    var c = document.createElement("canvas"); c.width = c.height = 64;
+    var ctx = c.getContext("2d");
+    var g = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.4, "rgba(255,255,255,0.75)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+    return new THREE.CanvasTexture(c);
+  }
+
+  function skyGradientTexture() {
+    var c = document.createElement("canvas"); c.width = 2; c.height = 256;
+    var ctx = c.getContext("2d");
+    var g = ctx.createLinearGradient(0, 0, 0, 256);
+    g.addColorStop(0, "#1d6480");
+    g.addColorStop(0.45, "#0a3348");
+    g.addColorStop(1, "#010a12");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 2, 256);
+    var tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  function envGradientTexture() {
+    var c = document.createElement("canvas"); c.width = 16; c.height = 128;
+    var ctx = c.getContext("2d");
+    var g = ctx.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, "#bfe7f5");
+    g.addColorStop(0.35, "#2d7fa0");
+    g.addColorStop(0.65, "#0b3a52");
+    g.addColorStop(1, "#02141f");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 16, 128);
+    var tex = new THREE.CanvasTexture(c);
+    tex.mapping = THREE.EquirectangularReflectionMapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  }
+
+  // ---------------------------------------------------------------
+  // 1b. 真实 OI 数据的网格采样（双线性插值 + 日期混合）
+  // ---------------------------------------------------------------
+  var OCEAN = null;
+
+  function sampleGrid(grid2D, xGrid, zGrid, x, z) {
+    var nx = xGrid.length, nz = zGrid.length;
+    var dx = xGrid[1] - xGrid[0], dz = zGrid[1] - zGrid[0];
+    var ix = Math.min(nx - 2, Math.max(0, Math.floor((x - xGrid[0]) / dx)));
+    var iz = Math.min(nz - 2, Math.max(0, Math.floor((z - zGrid[0]) / dz)));
+    var fx = (x - xGrid[ix]) / dx, fz = (z - zGrid[iz]) / dz;
+    var f00 = grid2D[iz][ix], f10 = grid2D[iz][ix + 1];
+    var f01 = grid2D[iz + 1][ix], f11 = grid2D[iz + 1][ix + 1];
+    return f00 * (1 - fx) * (1 - fz) + f10 * fx * (1 - fz) + f01 * (1 - fx) * fz + f11 * fx * fz;
+  }
+
+  function dayBlend(day) {
+    var d0 = Math.max(0, Math.min(DAYS - 1, Math.floor(day)));
+    var d1 = Math.max(0, Math.min(DAYS - 1, Math.ceil(day)));
+    return { d0: d0, d1: d1, f: day - d0 };
+  }
+
+  function sampleDayBlended(gridList, x, z, day) {
+    var db = dayBlend(day);
+    var v0 = sampleGrid(gridList[db.d0], OCEAN.x_grid, OCEAN.z_grid, x, z);
+    var v1 = sampleGrid(gridList[db.d1], OCEAN.x_grid, OCEAN.z_grid, x, z);
+    return v0 * (1 - db.f) + v1 * db.f;
+  }
+
+  function getTemp(x, z, day, which) {
+    var key = which === "background" ? "T_background" : "T_analysis";
+    return sampleDayBlended(OCEAN[key], x, z, day);
+  }
+
+  // depthFrac: 0 = 海表, 1 = 深层；深层温跃层衰减 + 融合信号随深度减弱
+  function fusedTempAtDepth(x, z, day, depthFrac) {
+    var analysis = getTemp(x, z, day, "analysis");
+    var background = getTemp(x, z, day, "background");
+    var anomaly = analysis - background;
+    var thermocline = analysis - 9.5 * depthFrac;
+    var eddyFade = anomaly * (1 - depthFrac) * 0.6;
+    return thermocline + eddyFade;
+  }
+
+  var VELOCITY_VISUAL_SCALE = 14; // 真实 m/s 量级数值偏小，放大便于可视化
+  function getVelocity(x, z, day) {
+    var vx = sampleDayBlended(OCEAN.U_analysis, x, z, day) * VELOCITY_VISUAL_SCALE;
+    var vz = sampleDayBlended(OCEAN.V_analysis, x, z, day) * VELOCITY_VISUAL_SCALE;
+    return { vx: vx, vz: vz };
+  }
+
+  // ---------------------------------------------------------------
+  // 2. Three.js 场景搭建
+  // ---------------------------------------------------------------
+  var container = document.getElementById("scene-container");
+  var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.22;
+  container.appendChild(renderer.domElement);
+
+  var scene = new THREE.Scene();
+  scene.background = skyGradientTexture();
+  scene.environment = envGradientTexture();
+  scene.fog = new THREE.FogExp2(0x072433, 0.0040);
+
+  var camera = new THREE.PerspectiveCamera(45, 1, 0.1, 1000);
+
+  var hemi = new THREE.HemisphereLight(0x8fd4ff, 0x031422, 1.0);
+  scene.add(hemi);
+  var sun = new THREE.DirectionalLight(0xffffff, 1.15);
+  sun.position.set(55, 95, 40);
+  scene.add(sun);
+  var fill = new THREE.DirectionalLight(0x3a7fb0, 0.35);
+  fill.position.set(-60, 30, -40);
+  scene.add(fill);
+
+  var spriteTex = softSpriteTexture();
+
+  // --- 地形（海底，示意） ---
+  var SEG = 90;
+  var VSCALE = 1.25;
+  var terrainGeo = new THREE.PlaneGeometry(DOMAIN * 2, DOMAIN * 2, SEG, SEG);
+  terrainGeo.rotateX(-Math.PI / 2);
+  var posAttr = terrainGeo.attributes.position;
+  var terrainBaseColors = new Float32Array(posAttr.count * 3);
+  var terrainHeights = new Float32Array(posAttr.count);
+  var minH = -24, maxH = -2;
+  for (var i = 0; i < posAttr.count; i++) {
+    var x = posAttr.getX(i), z = posAttr.getZ(i);
+    var h = seafloorHeight(x, z);
+    posAttr.setY(i, h * VSCALE);
+    terrainHeights[i] = h;
+    var c = depthColor((h - maxH) / (minH - maxH));
+    var dither = 1 + (Math.random() - 0.5) * 0.06;
+    terrainBaseColors[i * 3] = Math.min(1, c[0] * dither);
+    terrainBaseColors[i * 3 + 1] = Math.min(1, c[1] * dither);
+    terrainBaseColors[i * 3 + 2] = Math.min(1, c[2] * dither);
+  }
+  terrainGeo.computeVertexNormals();
+  var terrainColors = terrainBaseColors.slice();
+  terrainGeo.setAttribute("color", new THREE.BufferAttribute(terrainColors, 3));
+  var terrainMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0.08, envMapIntensity: 0.3 });
+  var terrainMesh = new THREE.Mesh(terrainGeo, terrainMat);
+  scene.add(terrainMesh);
+
+  function causticPattern(cx, cz, ct) {
+    return 0.5 + 0.5 * Math.sin(cx * 0.3 + ct * 1.3) * Math.cos(cz * 0.25 - ct * 0.9) + 0.3 * Math.sin((cx - cz) * 0.18 + ct * 0.6);
+  }
+  function updateCaustics(ct) {
+    var col = terrainGeo.attributes.color;
+    for (var k = 0; k < posAttr.count; k++) {
+      var cx = posAttr.getX(k), cz = posAttr.getZ(k);
+      var shallow = smoothstep(-16, -2, terrainHeights[k]);
+      var bright = 1 + 0.30 * causticPattern(cx, cz, ct) * shallow;
+      var bi = k * 3;
+      col.array[bi] = Math.min(1, terrainBaseColors[bi] * bright);
+      col.array[bi + 1] = Math.min(1, terrainBaseColors[bi + 1] * bright);
+      col.array[bi + 2] = Math.min(1, terrainBaseColors[bi + 2] * bright);
+    }
+    col.needsUpdate = true;
+  }
+
+  // --- 数据体包围框 ---
+  var boxGeo = new THREE.BoxGeometry(DOMAIN * 2, 40, DOMAIN * 2);
+  var edges = new THREE.EdgesGeometry(boxGeo);
+  var boxLine = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x6fb7d8, transparent: true, opacity: 0.22 }));
+  boxLine.position.set(0, -4, 0);
+  scene.add(boxLine);
+
+  // --- 分层温度切片（真实 OI 融合场，模拟温跃层垂向结构） ---
+  var LAYER_DEFS = [
+    { depthFrac: 0.05, y: -2 * VSCALE, opacity: 0.50 },
+    { depthFrac: 0.45, y: -11 * VSCALE, opacity: 0.34 },
+    { depthFrac: 0.85, y: -19 * VSCALE, opacity: 0.20 }
+  ];
+  var tempLayers = LAYER_DEFS.map(function (def) {
+    var geo = new THREE.PlaneGeometry(DOMAIN * 2, DOMAIN * 2, 56, 56);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, def.y, 0);
+    var colors = new Float32Array(geo.attributes.position.count * 3);
+    geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+    var mat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: def.opacity, side: THREE.DoubleSide, depthWrite: false });
+    var mesh = new THREE.Mesh(geo, mat);
+    scene.add(mesh);
+    return { mesh: mesh, def: def };
+  });
+
+  function updateTempLayers(day) {
+    tempLayers.forEach(function (layer) {
+      var pos = layer.mesh.geometry.attributes.position;
+      var col = layer.mesh.geometry.attributes.color;
+      for (var i = 0; i < pos.count; i++) {
+        var x = pos.getX(i), z = pos.getZ(i);
+        var temp = fusedTempAtDepth(x, z, day, layer.def.depthFrac);
+        var norm = (temp - 15) / (29 - 15);
+        var c = tempColor(norm);
+        col.setXYZ(i, c[0], c[1], c[2]);
+      }
+      col.needsUpdate = true;
+    });
+  }
+
+  // --- 动态海面波浪（示意） ---
+  var waveGeo = new THREE.PlaneGeometry(DOMAIN * 2.3, DOMAIN * 2.3, 60, 60);
+  waveGeo.rotateX(-Math.PI / 2);
+  waveGeo.translate(0, 10, 0);
+  var waveColors = new Float32Array(waveGeo.attributes.position.count * 3);
+  waveGeo.setAttribute("color", new THREE.BufferAttribute(waveColors, 3));
+  var waveMat = new THREE.MeshStandardMaterial({
+    vertexColors: true, transparent: true, opacity: 0.42,
+    roughness: 0.10, metalness: 0.25, envMapIntensity: 1.2, side: THREE.DoubleSide
+  });
+  var waveMesh = new THREE.Mesh(waveGeo, waveMat);
+  scene.add(waveMesh);
+  var waveBasePos = waveGeo.attributes.position.array.slice();
+
+  function updateWave(time) {
+    var pos = waveGeo.attributes.position;
+    var col = waveGeo.attributes.color;
+    for (var i = 0; i < pos.count; i++) {
+      var bx = waveBasePos[i * 3], bz = waveBasePos[i * 3 + 2];
+      var h = 0.55 * Math.sin(bx * 0.08 + time * 0.6) +
+              0.40 * Math.sin(bz * 0.10 - time * 0.5) +
+              0.30 * Math.sin((bx + bz) * 0.05 + time * 0.35) +
+              0.15 * Math.sin(bx * 0.22 - bz * 0.18 + time * 1.1);
+      pos.setY(i, 10 + h);
+      var glint = Math.max(0, h / 1.4);
+      col.setXYZ(i, lerp(0.05, 0.9, glint * 0.8), lerp(0.28, 0.95, glint * 0.8), lerp(0.46, 1.0, glint * 0.6));
+    }
+    pos.needsUpdate = true; col.needsUpdate = true;
+    waveGeo.computeVertexNormals();
+  }
+
+  // --- 海洋氛围粒子（"海雪"，纯装饰） ---
+  var N_SNOW = 450;
+  var snowGeo = new THREE.BufferGeometry();
+  var sPos = new Float32Array(N_SNOW * 3);
+  var sState = [];
+  for (var s = 0; s < N_SNOW; s++) {
+    var sx = (Math.random() * 2 - 1) * DOMAIN;
+    var sy = Math.random() * 30 - 22;
+    var sz = (Math.random() * 2 - 1) * DOMAIN;
+    sPos[s * 3] = sx; sPos[s * 3 + 1] = sy; sPos[s * 3 + 2] = sz;
+    sState.push({ y: sy, drift: 0.15 + Math.random() * 0.25 });
+  }
+  snowGeo.setAttribute("position", new THREE.BufferAttribute(sPos, 3));
+  var snowMat = new THREE.PointsMaterial({
+    size: 0.5, color: 0xbfe3f2, transparent: true, opacity: 0.35,
+    map: spriteTex, alphaTest: 0.02, depthWrite: false
+  });
+  var snow = new THREE.Points(snowGeo, snowMat);
+  scene.add(snow);
+
+  // --- 密集丝线状流线（真实 OI 融合流场驱动，参考 NASA SVS《Perpetual Ocean》） ---
+  var N_STREAKS = 320;
+  var HIST_LEN = 9;
+  var STREAK_Y = 2.6;
+  var SEGMENTS_PER_STREAK = HIST_LEN - 1;
+  var streakState = [];
+  for (var si = 0; si < N_STREAKS; si++) {
+    var hx = (Math.random() * 2 - 1) * DOMAIN;
+    var hz = (Math.random() * 2 - 1) * DOMAIN;
+    var hist = [];
+    for (var hk = 0; hk < HIST_LEN; hk++) hist.push({ x: hx, z: hz });
+    streakState.push({ hist: hist });
+  }
+  var streakGeo = new THREE.BufferGeometry();
+  var streakPos = new Float32Array(N_STREAKS * SEGMENTS_PER_STREAK * 2 * 3);
+  var streakCol = new Float32Array(N_STREAKS * SEGMENTS_PER_STREAK * 2 * 3);
+  streakGeo.setAttribute("position", new THREE.BufferAttribute(streakPos, 3));
+  streakGeo.setAttribute("color", new THREE.BufferAttribute(streakCol, 3));
+  var streakMat = new THREE.LineBasicMaterial({
+    vertexColors: true, transparent: true, opacity: 0.95,
+    blending: THREE.AdditiveBlending, depthWrite: false
+  });
+  var streakLines = new THREE.LineSegments(streakGeo, streakMat);
+  scene.add(streakLines);
+
+  function updateStreaks(dt, day) {
+    var posA = streakGeo.attributes.position;
+    var colA = streakGeo.attributes.color;
+    var vIdx = 0;
+    for (var qi = 0; qi < N_STREAKS; qi++) {
+      var hist = streakState[qi].hist;
+      var head = hist[0];
+      var v = getVelocity(head.x, head.z, day);
+      var speed = Math.sqrt(v.vx * v.vx + v.vz * v.vz);
+      var nx = head.x + v.vx * dt;
+      var nz = head.z + v.vz * dt;
+      if (Math.abs(nx) > DOMAIN || Math.abs(nz) > DOMAIN) {
+        nx = (Math.random() * 2 - 1) * DOMAIN;
+        nz = (Math.random() * 2 - 1) * DOMAIN;
+        for (var rk = 0; rk < HIST_LEN; rk++) { hist[rk].x = nx; hist[rk].z = nz; }
+      } else {
+        for (var sk = HIST_LEN - 1; sk > 0; sk--) { hist[sk].x = hist[sk - 1].x; hist[sk].z = hist[sk - 1].z; }
+        hist[0].x = nx; hist[0].z = nz;
+      }
+      var headColor = speedColor(speed / 7);
+      for (var seg = 0; seg < SEGMENTS_PER_STREAK; seg++) {
+        var a = hist[seg], b = hist[seg + 1];
+        var fadeA = 1 - seg / SEGMENTS_PER_STREAK;
+        var fadeB = 1 - (seg + 1) / SEGMENTS_PER_STREAK;
+        posA.setXYZ(vIdx, a.x, STREAK_Y, a.z);
+        colA.setXYZ(vIdx, headColor[0] * fadeA, headColor[1] * fadeA, headColor[2] * fadeA);
+        vIdx++;
+        posA.setXYZ(vIdx, b.x, STREAK_Y, b.z);
+        colA.setXYZ(vIdx, headColor[0] * fadeB, headColor[1] * fadeB, headColor[2] * fadeB);
+        vIdx++;
+      }
+    }
+    posA.needsUpdate = true;
+    colA.needsUpdate = true;
+  }
+
+  // --- 拾取平面（用于点选查询，不渲染） ---
+  var pickGeo = new THREE.PlaneGeometry(DOMAIN * 2, DOMAIN * 2);
+  pickGeo.rotateX(-Math.PI / 2);
+  pickGeo.translate(0, 1.2, 0);
+  var pickMesh = new THREE.Mesh(pickGeo, new THREE.MeshBasicMaterial({ visible: false }));
+  scene.add(pickMesh);
+
+  // ---------------------------------------------------------------
+  // 3. 简易轨道相机控制
+  // ---------------------------------------------------------------
+  var camTarget = new THREE.Vector3(0, -6, 0);
+  var radius = 110, azimuth = 0.65, polar = 1.05;
+  var dragging = false, lastX = 0, lastY = 0;
+
+  function updateCameraFromSpherical() {
+    var x = camTarget.x + radius * Math.sin(polar) * Math.sin(azimuth);
+    var y = camTarget.y + radius * Math.cos(polar);
+    var z = camTarget.z + radius * Math.sin(polar) * Math.cos(azimuth);
+    camera.position.set(x, y, z);
+    camera.lookAt(camTarget);
+  }
+  updateCameraFromSpherical();
+
+  container.addEventListener("pointerdown", function (ev) {
+    dragging = true; lastX = ev.clientX; lastY = ev.clientY;
+    container.classList.add("dragging");
+    setActiveView(null);
+  });
+  window.addEventListener("pointerup", function () { dragging = false; container.classList.remove("dragging"); });
+  window.addEventListener("pointermove", function (ev) {
+    if (!dragging) return;
+    var dx = ev.clientX - lastX, dy = ev.clientY - lastY;
+    lastX = ev.clientX; lastY = ev.clientY;
+    azimuth -= dx * 0.006;
+    polar = Math.min(2.5, Math.max(0.15, polar - dy * 0.006));
+    updateCameraFromSpherical();
+  });
+  container.addEventListener("wheel", function (ev) {
+    ev.preventDefault();
+    radius = Math.min(230, Math.max(32, radius + ev.deltaY * 0.08));
+    updateCameraFromSpherical();
+  }, { passive: false });
+
+  var viewButtons = document.querySelectorAll("#camera-buttons button");
+  function setActiveView(nameValue) {
+    viewButtons.forEach(function (b) { b.classList.toggle("active", b.getAttribute("data-view") === nameValue); });
+  }
+  viewButtons.forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var view = btn.getAttribute("data-view");
+      setActiveView(view);
+      if (view === "top") { radius = 150; polar = 0.2; azimuth = 0.65; }
+      else if (view === "side") { radius = 160; polar = 1.4; azimuth = 1.58; }
+      else { radius = 110; polar = 1.05; azimuth = 0.65; }
+      updateCameraFromSpherical();
+    });
+  });
+
+  // 点选查询（真实 OI 数据）
+  var raycaster = new THREE.Raycaster();
+  var mouseNdc = new THREE.Vector2();
+  var infoPanel = document.getElementById("info-panel");
+  container.addEventListener("click", function (ev) {
+    if (!OCEAN) return;
+    var rect = container.getBoundingClientRect();
+    mouseNdc.x = ((ev.clientX - rect.left) / rect.width) * 2 - 1;
+    mouseNdc.y = -((ev.clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(mouseNdc, camera);
+    var hit = raycaster.intersectObject(pickMesh)[0];
+    if (!hit) return;
+    var x = hit.point.x, z = hit.point.z;
+    var bg = getTemp(x, z, currentDay, "background");
+    var fused = getTemp(x, z, currentDay, "analysis");
+    var v = getVelocity(x, z, currentDay);
+    var speed = Math.sqrt(v.vx * v.vx + v.vz * v.vz);
+    var dir = (Math.atan2(v.vx, v.vz) * 180 / Math.PI + 360) % 360;
+    document.getElementById("info-pos").textContent = x.toFixed(1) + ", " + z.toFixed(1);
+    document.getElementById("info-bg").textContent = bg.toFixed(2) + " °C";
+    document.getElementById("info-fused").textContent = fused.toFixed(2) + " °C";
+    document.getElementById("info-speed").textContent = speed.toFixed(2) + " (示意单位)";
+    document.getElementById("info-dir").textContent = dir.toFixed(0) + "°";
+    infoPanel.style.display = "block";
+  });
+
+  // ---------------------------------------------------------------
+  // 4. 时间轴与播放
+  // ---------------------------------------------------------------
+  var slider = document.getElementById("time-slider");
+  var dayLabel = document.getElementById("day-label");
+  var playBtn = document.getElementById("play-btn");
+  var currentDay = parseFloat(slider.value);
+  var playing = false;
+
+  function setDay(day) {
+    currentDay = day;
+    dayLabel.textContent = "第 " + (Math.round(day) + 1) + " / " + DAYS + " 天";
+    if (OCEAN) updateTempLayers(day);
+  }
+  slider.addEventListener("input", function () { setDay(parseFloat(slider.value)); });
+  playBtn.addEventListener("click", function () {
+    playing = !playing;
+    playBtn.textContent = playing ? "❚❚" : "▶";
+  });
+
+  // ---------------------------------------------------------------
+  // 5. 渲染循环
+  // ---------------------------------------------------------------
+  var lastTick = performance.now();
+  var clock = 0;
+  function animate(now) {
+    requestAnimationFrame(animate);
+    var dt = Math.min(0.05, (now - lastTick) / 1000);
+    lastTick = now;
+    clock += dt;
+
+    if (playing) {
+      var nextDay = currentDay + dt * 2.2;
+      if (nextDay >= DAYS) nextDay -= DAYS;
+      slider.value = Math.round(nextDay);
+      setDay(nextDay);
+    }
+
+    updateWave(clock);
+    if (Math.floor(clock * 30) % 2 === 0) updateCaustics(clock);
+    if (OCEAN) updateStreaks(dt, currentDay);
+
+    var snowPos = snowGeo.attributes.position;
+    for (var j = 0; j < N_SNOW; j++) {
+      var sst = sState[j];
+      sst.y -= sst.drift * dt;
+      if (sst.y < -24) sst.y = 10;
+      snowPos.setY(j, sst.y);
+    }
+    snowPos.needsUpdate = true;
+
+    renderer.render(scene, camera);
+  }
+
+  function resize() {
+    var w = container.clientWidth, h = container.clientHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener("resize", resize);
+  resize();
+  requestAnimationFrame(animate);
+
+  // ---------------------------------------------------------------
+  // 6. GitHub Pages 是普通静态网站，用相对路径 fetch 同目录下的 ocean_data.json 即可
+  // ---------------------------------------------------------------
+  fetch("ocean_data.json")
+    .then(function (r) {
+      if (!r.ok) { throw new Error("HTTP " + r.status); }
+      return r.json();
+    })
+    .then(function (data) {
+      OCEAN = data;
+      var loadingOverlay = document.getElementById("loading-overlay");
+      if (loadingOverlay) loadingOverlay.style.display = "none";
+      var rmseEl = document.getElementById("rmse-stat");
+      if (rmseEl && typeof data.rmse_bg_mean_degC === "number") {
+        var pct = (100 * (1 - data.rmse_analysis_mean_degC / data.rmse_bg_mean_degC)).toFixed(0);
+        rmseEl.textContent = " 本次合成实验中，OI 融合将温度场 RMSE 从 " + data.rmse_bg_mean_degC.toFixed(2) +
+          "°C 降至 " + data.rmse_analysis_mean_degC.toFixed(2) + "°C（改善约 " + pct + "%）。";
+      }
+      setDay(currentDay);
+    })
+    .catch(function (err) {
+      var loadingOverlay = document.getElementById("loading-overlay");
+      if (loadingOverlay) loadingOverlay.textContent = "数据加载失败：" + err.message;
+    });
+})();
+</script>
+</body>
+</html>
