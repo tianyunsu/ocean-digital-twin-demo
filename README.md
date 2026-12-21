@@ -13,6 +13,7 @@ ocean_data.json                   # 30 天 OI 融合结果（供 index.html 加�
 scripts/
   ocean_oi_fusion_demo.py         # 单日 OI 融合示例：讲解 OI 公式 + 留一法交叉验证
   ocean_oi_fusion_timeseries.py   # 30 天时序版：生成 ocean_data.json 的脚本
+  export_ue5_textures.py          # 把 ocean_data.json 转换成 UE5 可导入的贴图资产
 ```
 
 ## 这个仓库解决什么问题
@@ -20,9 +21,9 @@ scripts/
 南海/吕宋海峡区域数字孪生的典型技术路线分三层：
 
 1. **数据融合层**：把再分析/气候态背景场和 Argo/浮标等散点观测，通过最优插值（OI）
-   融合成更接近真实的分析场。`scripts/` 下的两个脚本实现了这一层，公式和参数都有注释。
+   融合成更接近真实的分析场。`scripts/` 下的两个 OI 脚本实现了这一层，公式和参数都有注释。
 2. **转换层**：把融合结果转换成可视化引擎能读取的网格/贴图数据（`ocean_data.json`
-   就是这一层的产出示例）。
+   是网页端用的数据产出；`export_ue5_textures.py` 是面向 UE5 的贴图产出）。
 3. **渲染/交互层**：在 UE5 里用 Landscape + Volume Material + Niagara 粒子/Ribbon
    把数据渲染成可交互的数字孪生场景。本仓库的 `index.html` 先用网页技术（Three.js）
    做了一版效果参考，验证"数据长什么样、交互逻辑怎么设计"，再对照着去 UE5 里实现。
@@ -68,6 +69,24 @@ python scripts\ocean_oi_fusion_timeseries.py
 `background_T` / `true_T` / `true_UV`（合成背景场和真值）换成从 CMEMS GLORYS
 或其他再分析产品读取的数据，把随机生成的 `obs_lon/obs_lat/obs_T/obs_U/obs_V`
 换成经质控后的 Argo/浮标实测数据，其余 OI 代码可以原样复用。
+
+## UE5 贴图导出（面向正式 UE5 开发阶段）
+
+`scripts/export_ue5_textures.py` 把 `ocean_data.json` 转换成可以直接导入 UE5 的贴图资产：
+
+- `temp_background_day00~29.png` / `temp_analysis_day00~29.png` —— 16bit 灰度温度贴图
+- `flowmap_day00~29.png` —— RGB8 流场贴图（R=东向流速，G=北向流速）
+- `heightmap.png` —— 16bit 灰度地形高程图（与网页版地形函数一致）
+- `metadata.json` —— 每类贴图的物理值范围与反归一化解码公式
+
+运行方式：
+
+```powershell
+python scripts\export_ue5_textures.py
+```
+
+会在仓库同目录生成 `ue5_textures/` 文件夹（92 个文件）。具体怎么在 UE5 里用这些贴图搭建
+地形、温度分层材质、Niagara 洋流流线等，见配套的《UE5 具体搭建步骤清单》文档（学生本地任务书附件，未收录进本仓库）。
 
 ## 技术路线图（给论文/任务书用）
 
